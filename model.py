@@ -117,8 +117,8 @@ class SmallGPT(nn.Module):
         loss = None
         if targets is not None:
             loss = F.cross_entropy(
-                logits.view(-1, logits.size(-1)),
-                targets.view(-1),
+                logits.reshape(-1, logits.size(-1)),
+                targets.reshape(-1),
             )
 
         return logits, loss
@@ -139,18 +139,21 @@ class SmallGPT(nn.Module):
         return layers
 
     def get_reshape_config(self, layer_name: str) -> tuple:
-        """Return (shape_in, shape_out) for a given layer name."""
-        r256 = CONFIG["reshape_256"]
-        r1024 = CONFIG["reshape_1024"]
+        """Return (shape_in, shape_out) for a given layer name.
+
+        shape_in and shape_out must have the same length (= number of MPO sites).
+        """
+        r256 = CONFIG["reshape_256"]    # [4, 4, 4, 4]
+        r1024 = CONFIG["reshape_1024"]  # [4, 4, 4, 16]
 
         if "W_Q" in layer_name or "W_K" in layer_name or "W_V" in layer_name or "W_O" in layer_name:
             # (d_model, d_model) -> both sides use reshape_256
             return r256, r256
         elif "W_FFN1" in layer_name:
-            # (d_ff, d_model)
+            # W_FFN1.weight shape: (d_ff, d_model) -> shape_out=r1024, shape_in=r256
             return r256, r1024
         elif "W_FFN2" in layer_name:
-            # (d_model, d_ff)
+            # W_FFN2.weight shape: (d_model, d_ff) -> shape_out=r256, shape_in=r1024
             return r1024, r256
         else:
             raise ValueError(f"Unknown layer name: {layer_name}")

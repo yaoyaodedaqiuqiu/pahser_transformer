@@ -19,9 +19,9 @@ CONFIG = {
     "analyze_every": 200,  # analyze every N steps
     "save_dir": "results/",
 
-    # Tensor reshape configs: factorizations for each dimension
-    # d_model=256 = 4 * 4 * 16
-    "reshape_256": [4, 4, 16],
-    # d_ff=1024 = 4 * 16 * 16
-    "reshape_1024": [4, 16, 16],
+    # Tensor reshape configs — use 4-site decomposition for more balanced bonds
+    # d_model=256 = 4 * 4 * 4 * 4
+    "reshape_256": [4, 4, 4, 4],
+    # d_ff=1024 = 4 * 4 * 4 * 16
+    "reshape_1024": [4, 4, 4, 16],
 }

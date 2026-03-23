@@ -13,25 +13,25 @@ from tensor_analysis import (
 
 
 class TestReshapeToTensor:
-    def test_basic_reshape(self):
+    def test_basic_reshape_4site(self):
         W = np.random.randn(256, 256)
-        T = reshape_to_tensor(W, [4, 4, 16], [4, 4, 16])
-        assert T.shape == (4, 4, 16, 4, 4, 16)
+        T = reshape_to_tensor(W, [4, 4, 4, 4], [4, 4, 4, 4])
+        assert T.shape == (4, 4, 4, 4, 4, 4, 4, 4)
 
-    def test_asymmetric_reshape(self):
+    def test_asymmetric_reshape_4site(self):
         W = np.random.randn(1024, 256)
-        T = reshape_to_tensor(W, [4, 4, 16], [4, 16, 16])
-        assert T.shape == (4, 16, 16, 4, 4, 16)
+        T = reshape_to_tensor(W, [4, 4, 4, 4], [4, 4, 4, 16])
+        assert T.shape == (4, 4, 4, 16, 4, 4, 4, 4)
 
     def test_invalid_shape_raises(self):
         W = np.random.randn(256, 256)
         with pytest.raises(AssertionError):
-            reshape_to_tensor(W, [4, 4, 15], [4, 4, 16])  # 4*4*15 != 256
+            reshape_to_tensor(W, [4, 4, 4, 3], [4, 4, 4, 4])  # 4*4*4*3 != 256
 
     def test_mismatched_lengths_raises(self):
         W = np.random.randn(256, 256)
         with pytest.raises(AssertionError):
-            reshape_to_tensor(W, [4, 64], [4, 4, 16])  # different # of factors
+            reshape_to_tensor(W, [4, 64], [4, 4, 4, 4])  # different # of factors
 
 
 class TestMPODecomposition:
@@ -47,7 +47,6 @@ class TestMPODecomposition:
         assert len(mpo_tensors) == 3
         assert len(sv_list) == 2
 
-        # Check MPO tensor shapes
         assert mpo_tensors[0].shape[0] == 1   # left bond = 1
         assert mpo_tensors[-1].shape[-1] == 1  # right bond = 1
 
@@ -55,33 +54,51 @@ class TestMPODecomposition:
         assert T_recon.shape == T.shape
         np.testing.assert_allclose(T_recon, T, atol=1e-10)
 
-    def test_reconstruction_256x256(self):
-        """Test with realistic d_model=256 dimensions."""
+    def test_reconstruction_4site(self):
+        """4-site decomposition with balanced factors."""
+        np.random.seed(42)
+        shape_out = [3, 4, 5, 2]
+        shape_in = [3, 4, 5, 2]
+        T = np.random.randn(*shape_out, *shape_in)
+
+        mpo_tensors, sv_list = mpo_decomposition(T)
+
+        assert len(mpo_tensors) == 4
+        assert len(sv_list) == 3
+
+        T_recon = reconstruct_from_mpo(mpo_tensors)
+        np.testing.assert_allclose(T_recon, T, atol=1e-10)
+
+    def test_reconstruction_256x256_4site(self):
+        """256x256 with [4,4,4,4] reshape — 4 sites, 3 bonds."""
         np.random.seed(123)
         W = np.random.randn(256, 256)
-        T = reshape_to_tensor(W, [4, 4, 16], [4, 4, 16])
+        T = reshape_to_tensor(W, [4, 4, 4, 4], [4, 4, 4, 4])
 
         mpo_tensors, sv_list = mpo_decomposition(T)
-        T_recon = reconstruct_from_mpo(mpo_tensors)
 
+        assert len(mpo_tensors) == 4
+        assert len(sv_list) == 3
+
+        T_recon = reconstruct_from_mpo(mpo_tensors)
         np.testing.assert_allclose(T_recon, T, atol=1e-8)
 
-    def test_reconstruction_1024x256(self):
-        """Test with FFN1 dimensions: (1024, 256)."""
+    def test_reconstruction_1024x256_4site(self):
+        """FFN1 (1024, 256) with shape_out=[4,4,4,16], shape_in=[4,4,4,4]."""
         np.random.seed(456)
         W = np.random.randn(1024, 256)
-        T = reshape_to_tensor(W, [4, 4, 16], [4, 16, 16])
+        T = reshape_to_tensor(W, [4, 4, 4, 4], [4, 4, 4, 16])
 
         mpo_tensors, sv_list = mpo_decomposition(T)
         T_recon = reconstruct_from_mpo(mpo_tensors)
 
         np.testing.assert_allclose(T_recon, T, atol=1e-8)
 
-    def test_reconstruction_256x1024(self):
-        """Test with FFN2 dimensions: (256, 1024)."""
+    def test_reconstruction_256x1024_4site(self):
+        """FFN2 (256, 1024) with shape_out=[4,4,4,4], shape_in=[4,4,4,16]."""
         np.random.seed(789)
         W = np.random.randn(256, 1024)
-        T = reshape_to_tensor(W, [4, 16, 16], [4, 4, 16])
+        T = reshape_to_tensor(W, [4, 4, 4, 16], [4, 4, 4, 4])
 
         mpo_tensors, sv_list = mpo_decomposition(T)
         T_recon = reconstruct_from_mpo(mpo_tensors)
@@ -100,7 +117,7 @@ class TestMPODecomposition:
     def test_truncated_reconstruction(self):
         """Truncated MPO should have bounded error."""
         np.random.seed(42)
-        T = np.random.randn(4, 4, 16, 4, 4, 16)
+        T = np.random.randn(4, 4, 4, 4, 4, 4, 4, 4)
         mpo_full, _ = mpo_decomposition(T)
         T_full = reconstruct_from_mpo(mpo_full)
         np.testing.assert_allclose(T_full, T, atol=1e-8)
@@ -108,10 +125,8 @@ class TestMPODecomposition:
         # Truncated version
         mpo_trunc, _ = mpo_decomposition(T, max_bond=8)
         T_trunc = reconstruct_from_mpo(mpo_trunc)
-        # Should have some error but not be wildly off
         rel_error = np.linalg.norm(T_trunc - T) / np.linalg.norm(T)
         assert rel_error < 1.0, f"Truncation error too large: {rel_error}"
-        # Bond dims should be capped
         for t in mpo_trunc:
             assert t.shape[0] <= 8 or t.shape[0] == 1
             assert t.shape[-1] <= 8 or t.shape[-1] == 1
@@ -149,20 +164,20 @@ class TestBondMetrics:
 
 
 class TestAnalyzeLayer:
-    def test_full_pipeline(self):
-        """End-to-end test with a PyTorch weight matrix."""
+    def test_full_pipeline_4site(self):
+        """End-to-end test with 4-site [4,4,4,4] decomposition."""
         torch.manual_seed(42)
         W = torch.randn(256, 256)
-        result = analyze_layer(W, [4, 4, 16], [4, 4, 16])
+        result = analyze_layer(W, [4, 4, 4, 4], [4, 4, 4, 4])
 
         assert "bond_metrics" in result
         assert "singular_values" in result
         assert "mpo_bond_dims" in result
 
-        # 3 sites -> 2 bonds
-        assert len(result["bond_metrics"]) == 2
-        assert len(result["singular_values"]) == 2
-        assert len(result["mpo_bond_dims"]) == 2
+        # 4 sites -> 3 bonds
+        assert len(result["bond_metrics"]) == 3
+        assert len(result["singular_values"]) == 3
+        assert len(result["mpo_bond_dims"]) == 3
 
         for bm in result["bond_metrics"]:
             assert "bond_entropy" in bm
@@ -172,19 +187,55 @@ class TestAnalyzeLayer:
             assert bm["bond_entropy"] >= 0
             assert bm["effective_bond_dim"] >= 1.0
 
-    def test_ffn1_dimensions(self):
-        """Test with FFN1 weight shape (1024, 256)."""
+    def test_ffn1_dimensions_4site(self):
+        """FFN1 (1024, 256) with 4-site decomposition."""
         torch.manual_seed(42)
         W = torch.randn(1024, 256)
-        result = analyze_layer(W, [4, 4, 16], [4, 16, 16])
-        assert len(result["bond_metrics"]) == 2
+        result = analyze_layer(W, [4, 4, 4, 4], [4, 4, 4, 16])
+        assert len(result["bond_metrics"]) == 3
 
-    def test_ffn2_dimensions(self):
-        """Test with FFN2 weight shape (256, 1024)."""
+    def test_ffn2_dimensions_4site(self):
+        """FFN2 (256, 1024) with 4-site decomposition."""
         torch.manual_seed(42)
         W = torch.randn(256, 1024)
-        result = analyze_layer(W, [4, 16, 16], [4, 4, 16])
-        assert len(result["bond_metrics"]) == 2
+        result = analyze_layer(W, [4, 4, 4, 16], [4, 4, 4, 4])
+        assert len(result["bond_metrics"]) == 3
+
+    def test_matrix_level_metrics(self):
+        """Verify matrix-level SVD metrics are present and reasonable."""
+        torch.manual_seed(42)
+        W = torch.randn(256, 256)
+        result = analyze_layer(W, [4, 4, 4, 4], [4, 4, 4, 4])
+
+        # Check new matrix-level keys exist
+        assert "matrix_effective_rank" in result
+        assert "matrix_stable_rank" in result
+        assert "matrix_entropy" in result
+        assert "matrix_singular_values_top50" in result
+
+        # Effective rank should be between 1 and min(d_out, d_in)
+        assert 1.0 <= result["matrix_effective_rank"] <= 256
+        # Stable rank should be between 1 and min(d_out, d_in)
+        assert 1.0 <= result["matrix_stable_rank"] <= 256
+        # Entropy should be non-negative
+        assert result["matrix_entropy"] >= 0
+        # Should have 50 singular values
+        assert len(result["matrix_singular_values_top50"]) == 50
+        # SVs should be in descending order
+        top50 = result["matrix_singular_values_top50"]
+        assert all(top50[i] >= top50[i + 1] for i in range(len(top50) - 1))
+
+    def test_matrix_vs_tensor_metrics_present(self):
+        """Both matrix-level and tensor-level metrics should coexist."""
+        torch.manual_seed(99)
+        W = torch.randn(1024, 256)
+        result = analyze_layer(W, [4, 4, 4, 4], [4, 4, 4, 16])
+
+        # Tensor-level
+        assert len(result["bond_metrics"]) == 3
+        # Matrix-level
+        assert result["matrix_effective_rank"] > 0
+        assert result["matrix_stable_rank"] > 0
 
 
 if __name__ == "__main__":

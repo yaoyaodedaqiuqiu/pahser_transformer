@@ -256,20 +256,28 @@ def analyze_layer(
     """
     W_np = W.detach().cpu().numpy().astype(np.float64)
 
-    # Reshape to higher-order tensor
+    # === Matrix-level SVD analysis ===
+    matrix_sv = np.linalg.svd(W_np, compute_uv=False)
+    matrix_sv_sq = matrix_sv ** 2
+    matrix_total = matrix_sv_sq.sum()
+    matrix_p = matrix_sv_sq / matrix_total
+    matrix_entropy = -np.sum(matrix_p * np.log(matrix_p + 1e-30))
+    matrix_stable_rank = float(np.sum(matrix_sv ** 2) / (matrix_sv[0] ** 2))
+    matrix_effective_rank = float(np.exp(matrix_entropy))
+
+    # === Tensor-level MPO analysis ===
     T = reshape_to_tensor(W_np, shape_in, shape_out)
-
-    # MPO decomposition (no truncation)
     mpo_tensors, sv_list = mpo_decomposition(T)
-
-    # Compute metrics
     bond_metrics = compute_bond_metrics(sv_list)
-
-    # Bond dimensions
     bond_dims = [t.shape[-1] for t in mpo_tensors[:-1]]
 
     return {
         "bond_metrics": bond_metrics,
         "singular_values": [sv.tolist() for sv in sv_list],
         "mpo_bond_dims": bond_dims,
+        # Matrix-level metrics for comparison
+        "matrix_effective_rank": matrix_effective_rank,
+        "matrix_stable_rank": matrix_stable_rank,
+        "matrix_entropy": float(matrix_entropy),
+        "matrix_singular_values_top50": matrix_sv[:50].tolist(),
     }
